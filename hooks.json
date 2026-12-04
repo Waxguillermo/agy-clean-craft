@@ -2,11 +2,11 @@
   "clean-craft-guard": {
     "PreToolUse": [
       {
-        "matcher": "write_file|run_command",
+        "matcher": "write_file|write_to_file|run_command",
         "hooks": [
           {
             "type": "command",
-            "command": "PYTHONPATH=src python3 -m agy_clean_craft.hooks",
+            "command": "python3 scripts/pre_tool_hook.py",
             "timeout": 5
           }
         ]

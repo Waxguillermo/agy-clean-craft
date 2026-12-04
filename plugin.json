@@ -1,13 +1,21 @@
 {
   "name": "agy-clean-craft",
   "displayName": "AGY Clean Craft",
-  "version": "0.2.0",
-  "license": "MIT",
-  "description": "Enforces uv-first Python, eliminates throwaway .py scripts and AI code slop, and standardizes visual 3-pillar READMEs and pre-push code reviews.",
+  "version": "1.1.0",
+  "description": "Portable Antigravity plugin enforcing minimal diffs, uv-first Python, secret and conflict guards, visual 3-pillar READMEs, and independent pre-push diff audits.",
+  "author": {
+    "name": "Waxguillermo",
+    "url": "https://github.com/Waxguillermo"
+  },
+  "homepage": "https://github.com/Waxguillermo/agy-clean-craft",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/Waxguillermo/agy-clean-craft"
+  },
   "logo": "assets/logo.svg",
   "suggestedPrompts": [
-    "/clean-ship Run the 5-step pre-push hygiene check and code-janitor review",
-    "/readme-craft Craft or upgrade README.md using the 3-pillar visual standard",
-    "Audit this repository for throwaway scripts, AI code slop, and uv compliance"
+    "/clean-ship Run the stack-aware pre-push audit and code-janitor review",
+    "/readme-craft Craft or upgrade README.md using the 3-pillar human + agent standard",
+    "Audit this repository for throwaway scripts, silent exceptions, secrets, and README drift"
   ]
 }

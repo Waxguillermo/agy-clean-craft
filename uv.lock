@@ -4,7 +4,7 @@ requires-python = ">=3.11"
 
 [[package]]
 name = "agy-clean-craft"
-version = "0.2.0"
+version = "1.1.0"
 source = { editable = "." }
 
 [package.dev-dependencies]

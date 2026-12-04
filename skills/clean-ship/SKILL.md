@@ -1,66 +1,86 @@
 ---
 name: clean-ship
 description: >-
-  Enforces a 5-step pre-commit and pre-push hygiene workflow that eliminates
-  throwaway .py scripts, AI code slop, lint/test failures, and outdated READMEs.
-  Make sure to activate this skill whenever finishing a coding task, preparing a
-  commit, pushing to git, opening a pull request, or when the user says "commit",
-  "push", "ship it", "clean up the repo", or "/clean-ship", even if they don't
-  explicitly ask for a review. Don't use for read-only git inspection such as
-  git log, git blame, or checking branch history.
+  Stack-aware 5-step pre-commit and pre-push hygiene workflow catching
+  throwaway scripts, AI code slop, weakened tests, scope creep, leaked secrets,
+  merge conflict markers, and outdated READMEs. Activate whenever finishing a
+  coding task, preparing a commit, pushing to git, opening a pull request, or
+  when the user says "commit", "push", "ship it", "clean up the repo", or
+  "/clean-ship". Don't use for read-only git inspection (git log, git blame,
+  or checking branch history).
 ---
 
 # Clean & Ship Workflow (`/clean-ship`)
 
-Follow this protocol before committing or pushing changes so the repository stays reproducible, minimal, and free of AI code slop.
+Run this checklist **after your final edit** and before committing, pushing, or opening a PR.
 
-## Decision Tree: Which Steps to Run
+## Decision Tree
 
 ```mermaid
 flowchart LR
-    Start["Ready to commit / push"] --> Kind{"What changed?"}
-    Kind -->|"Code / Config / CLI"| Full["Run All 5 Steps (Audit -> uv Lint & Test -> README -> Janitor -> Stage)"]
-    Kind -->|"Docs / README only"| Docs["Run Steps 1, 3, and 5 (Audit -> README Check -> Explicit Stage)"]
+    Start["Ready to ship"] --> Kind{"What changed?"}
+    Kind -->|"Code / Config / Infra"| Full["Steps 1 to 5 (Audit -> Checks -> Diff & Docs -> Janitor -> Stage)"]
+    Kind -->|"Docs / README only"| Docs["Steps 1, 3, and 5 (Audit -> README Check -> Explicit Stage)"]
 ```
 
 ---
 
-## Step 1: Black-Box Workspace & AST Audit
-1. Run the bundled audit script as a black box (do not read its source code) alongside `git status --short`:
-   ```bash
-   uv run python skills/clean-ship/scripts/audit.py --repo .
-   ```
-   *(Or `uv run agy-sync audit` if installed in the environment.)*
-2. Delete any flagged ad-hoc scripts (`debug*.py`, `tmp*.py`, `test_quick*.py`, `verify*.py`, `check_*.py`, `dump_*.py`, `scratch*.py`), fix any silent `except Exception: pass` blocks, and verify `.gitignore` covers `.venv/`, `__pycache__/`, `.ruff_cache/`, `.pytest_cache/`, and `.env`.
+## Step 1: Deterministic Black-Box Audit
+Run the standalone auditor shipped alongside **this** `SKILL.md` (`scripts/audit.py` inside this skill's directory — **not** relative to the target repo) together with `git status --short`:
 
-## Step 2: Format, Lint & Test with `uv`
-1. Format and lint Python files:
-   ```bash
-   uvx ruff check --fix . && uvx ruff format .
-   ```
-2. If tests exist, run them via `uv`:
-   ```bash
-   uv run pytest
-   ```
-3. Fix any failing tests or lint issues before continuing.
+```bash
+python3 <this-skill-dir>/scripts/audit.py --repo .
+```
 
-## Step 3: README & Visual Check
-1. If entrypoints, architecture, CLI flags, or deployment steps changed, activate the **`readme-craft`** skill and update `README.md`.
-2. Re-run `uv run python skills/clean-ship/scripts/audit.py --repo .` to confirm that every file path listed in the `Newcomer Map` table exists on disk and that all Mermaid labels with parentheses are wrapped in double quotes.
+*(If `agy-sync` is installed in the environment, `agy-sync audit` runs the same checks; add `--format json` for machine-readable output or `--format github` in CI.)*
 
-## Step 4: Independent Subagent Audit (`code-janitor`)
-For any non-trivial code change, invoke the bundled **`code-janitor`** subagent (defined in [`agents/code-janitor.md`](../../agents/code-janitor.md)) using `invoke_subagent` (or `define_subagent` if running standalone):
-- **Name**: `code-janitor`
-- **Task**: Inspect `git status` and `git diff`, run the audit check, and return a short bulleted list of required fixes or `LGTM`.
-- Fix every issue reported by `code-janitor` before committing.
+Resolve every flagged issue:
+- Untracked or root-level throwaway scripts (`debug*.py`, `tmp*.py`, `verify*.py`, `check_*.py`, `*.bak`, `*.orig`).
+- Silent broad `except` handlers (`pass`, `...`, `continue`, `return None`) — add `# agy: ignore` only when intentionally documented.
+- Unresolved merge conflict markers (`<<<<<<<` / `>>>>>>>`), common after parallel agent runs or `/swarm` worktree merges.
+- Unignored `.env` files or high-confidence secret leaks (API keys, private keys, tokens).
+- Broken `README.md` checks. *(Project-specific exceptions belong under `[tool.agy-clean-craft]` in `pyproject.toml`: `ignore_paths`, `ignore_checks`, `skip_dirs`.)*
+
+---
+
+## Step 2: Stack-Aware Lint, Typecheck & Test
+Detect the stack from repository manifests and run the **existing** project checks (do not force Python tools onto non-Python repos):
+
+| Manifest / Stack | Format & Lint | Test / Build |
+| :--- | :--- | :--- |
+| **Python (`pyproject.toml` / `uv.lock`)** | `uvx ruff check --fix . && uvx ruff format .` *(+ `mypy`/`pyright` if configured)* | `uv run pytest` |
+| **JS / TS (`package.json`)** | Use the lockfile's runner (`pnpm`/`bun`/`npm run lint`) | `test` / `typecheck` / `build` scripts |
+| **Go (`go.mod`)** | `gofmt -w . && go vet ./...` | `go test ./...` |
+| **Rust (`Cargo.toml`)** | `cargo fmt && cargo clippy --all-targets` | `cargo test` |
+
+**Rules:**
+- If you edit code to fix a check, **re-run the affected check after the last edit** — never rely on stale output.
+- **Never cheat a failing check**: do not loosen test assertions, add `@skip`/`xfail`, mock out the logic under test, or append `|| true`.
+
+---
+
+## Step 3: Diff Minimalism, Multi-Agent Hygiene & Doc Drift
+1. Inspect `git diff --stat` and `git diff`:
+   - Revert unrequested refactors in unrelated files, dead code, speculative wrappers, or hardcoded local paths (`/Users/...`, `/home/...`).
+   - If working with parallel agents or Git worktrees, verify no orphaned temporary worktrees (`git worktree list`) or overlapping edits slipped in.
+2. Verify **`.gitignore`** covers local artifacts (`.venv/`, `node_modules/`, `__pycache__/`, cache dirs, `.env`).
+3. If public APIs, CLI flags, architecture, or env vars changed, activate **`readme-craft`** to update `README.md` (and update `AGENTS.md` if present). Re-run `audit.py` to verify `Newcomer Map` paths and Mermaid syntax.
+
+---
+
+## Step 4: Independent Subagent Review (`code-janitor`)
+Skip only for trivial typos or single-line doc edits. For any non-trivial change, spawn the read-only **`code-janitor`** subagent via `invoke_subagent` (fast tier / `flash` is ideal) to catch what linters miss:
+- **If `code-janitor` is registered** (plugin or `agy-sync install`), invoke it directly.
+- **If running this skill standalone**, run a read-only subagent with this brief: *"Inspect `git status --short` and `git diff`. Report only blockers/bugs with `path:line`: scope creep, weakened/skipped tests, silent error swallowing, stale/hallucinated APIs, leaked secrets, hardcoded local paths, or README/AGENTS.md drift. Ignore formatter nits. Reply `LGTM` if clean."*
+- Fix every `[blocker]` finding before committing.
+
+---
 
 ## Step 5: Explicit Stage, Commit & Push
-1. Stage only intentional files explicitly (this prevents accidentally committing untracked secrets or scratch artifacts):
+1. Stage only intentional files explicitly (never `git add .`, `git add -A`, `git add *`, or `.env`):
    ```bash
    git add <file1> <file2>
    ```
-   *(Never run `git add .` or `git add -A` blindly.)*
-2. Verify staged changes with `git diff --staged --stat`.
-3. Commit using a concise Conventional Commit message (`type(scope): summary`):
-   - **Good**: `feat(cli): preserve existing user rules in AGENTS.md during sync`
-   - **Bad**: `update files and fix bugs`
+2. Double-check staged files with `git diff --staged --stat`.
+3. Commit with a concise Conventional Commit message (`type(scope): why/what`).
+4. Never pass `--no-verify` or raw `--force` (prefer `--force-with-lease`) unless the user explicitly approves.

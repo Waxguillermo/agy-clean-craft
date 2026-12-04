@@ -1,150 +1,62 @@
-"""Repository and README hygiene auditor for agy-clean-craft."""
+"""Re-exports the standalone auditor bundled in skills/clean-ship/scripts/audit.py.
+
+Keeping a single implementation inside ``skills/clean-ship/scripts/audit.py``
+ensures the skill script works with zero dependencies even when copied outside
+this repository (e.g. via ``agy-sync install`` or ``npx skills add``).
+"""
 
 from __future__ import annotations
 
-import ast
-import re
-from pathlib import Path
+import importlib.util
+import sys
+from types import ModuleType
 
-THROWAWAY_PATTERNS = (
-    re.compile(r"^(debug|tmp|test_quick|verify|check_|dump_|scratch).*\.py$"),
-    re.compile(r"^.*\.(bak|orig)$"),
-)
-UNQUOTED_MERMAID_LABEL_RE = re.compile(r"\[[^\"\]\n]*\([^\]\n]*\)[^\"\]\n]*\]")
-BARE_PIP_INSTALL_RE = re.compile(r"(?<![\w-])pip3?\s+install\b")
-MERMAID_BLOCK_RE = re.compile(r"^```mermaid\s*\n(.*?)^```", re.DOTALL | re.MULTILINE)
-FENCED_BLOCK_RE = re.compile(
-    r"^```([a-zA-Z0-9_-]*)\s*\n(.*?)^```", re.DOTALL | re.MULTILINE
-)
+from agy_clean_craft import get_bundle_root
 
 
-def check_throwaway_files(repo_root: Path) -> list[str]:
-    """Flag ad-hoc throwaway scripts or backup files in the repository."""
-    findings: list[str] = []
-    skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
-
-    for path in sorted(repo_root.rglob("*")):
-        if any(part in skip_dirs for part in path.parts) or not path.is_file():
-            continue
-        rel = path.relative_to(repo_root)
-        if any(pattern.match(path.name) for pattern in THROWAWAY_PATTERNS):
-            findings.append(
-                f"Throwaway file detected: '{rel}' (delete or move to /tmp)"
-            )
-    return findings
-
-
-def _is_silent_handler(handler: ast.ExceptHandler) -> bool:
-    """Return True if an except handler catches Exception/BaseException and only passes."""
-    if handler.type is not None and not (
-        isinstance(handler.type, ast.Name)
-        and handler.type.id in {"Exception", "BaseException"}
-    ):
-        return False
-    if len(handler.body) != 1:
-        return False
-    stmt = handler.body[0]
-    if isinstance(stmt, ast.Pass):
-        return True
-    return isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Constant)
+def _load_standalone_audit() -> ModuleType:
+    module_name = "agy_clean_craft._standalone_audit"
+    existing = sys.modules.get(module_name)
+    if existing is not None:
+        return existing
+    script_path = get_bundle_root() / "skills" / "clean-ship" / "scripts" / "audit.py"
+    spec = importlib.util.spec_from_file_location(module_name, script_path)
+    if spec is None or spec.loader is None:
+        raise ImportError(f"Could not load standalone auditor at {script_path}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[module_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
-def check_python_ast_slop(repo_root: Path) -> list[str]:
-    """Scan Python files for silent broad try/except blocks."""
-    findings: list[str] = []
-    skip_dirs = {".git", ".venv", "__pycache__", ".pytest_cache", ".ruff_cache"}
+_mod = _load_standalone_audit()
 
-    for py_file in sorted(repo_root.rglob("*.py")):
-        if any(part in skip_dirs for part in py_file.parts):
-            continue
-        rel = py_file.relative_to(repo_root)
-        try:
-            tree = ast.parse(py_file.read_text(encoding="utf-8"), filename=str(rel))
-        except SyntaxError as exc:
-            findings.append(f"Syntax error in '{rel}:{exc.lineno}': {exc.msg}")
-            continue
+AuditConfig = _mod.AuditConfig
+BARE_PIP_INSTALL_RE = _mod.BARE_PIP_INSTALL_RE
+DEFAULT_SKIP_DIRS = _mod.DEFAULT_SKIP_DIRS
+Finding = _mod.Finding
+THROWAWAY_PATTERNS = _mod.THROWAWAY_PATTERNS
+audit_repository = _mod.audit_repository
+audit_repository_detailed = _mod.audit_repository_detailed
+check_python_ast_slop = _mod.check_python_ast_slop
+check_readme_pillars = _mod.check_readme_pillars
+check_throwaway_files = _mod.check_throwaway_files
+detect_stacks = _mod.detect_stacks
+format_report = _mod.format_report
+load_config = _mod.load_config
 
-        for node in ast.walk(tree):
-            if isinstance(node, ast.ExceptHandler) and _is_silent_handler(node):
-                findings.append(
-                    f"Silent broad exception handler in '{rel}:{node.lineno}' "
-                    "(avoid 'except Exception: pass')"
-                )
-    return findings
-
-
-def check_readme_pillars(repo_root: Path) -> list[str]:
-    """Validate README.md against the 3-pillar visual and uv standard."""
-    readme_path = repo_root / "README.md"
-    if not readme_path.is_file():
-        return ["Missing 'README.md' at repository root"]
-
-    findings: list[str] = []
-    text = readme_path.read_text(encoding="utf-8")
-
-    # 1. Visual check (Mermaid diagram or embedded image)
-    has_mermaid = "```mermaid" in text
-    has_image = "![" in text
-    if not (has_mermaid or has_image):
-        findings.append(
-            "README.md is missing a visual overview (Mermaid diagram or screenshot/chart)"
-        )
-
-    # 2. Mermaid syntax safety (unquoted parentheses inside square-bracket node labels)
-    for block in MERMAID_BLOCK_RE.findall(text):
-        for match in UNQUOTED_MERMAID_LABEL_RE.findall(block):
-            findings.append(
-                f"Unquoted parentheses in Mermaid label '{match}' in README.md "
-                '(wrap label in double quotes: ["..."])'
-            )
-
-    # 3. Bare pip install check inside shell code blocks
-    for lang, block in FENCED_BLOCK_RE.findall(text):
-        if lang not in {"", "bash", "sh", "shell", "zsh", "console"}:
-            continue
-        for line in block.splitlines():
-            stripped = line.strip()
-            if stripped.startswith("#") or "uv pip install" in stripped:
-                continue
-            if BARE_PIP_INSTALL_RE.search(stripped):
-                findings.append(
-                    f"Bare 'pip install' found in README.md ('{stripped}'); use 'uv' instead"
-                )
-
-    # 4. Verify file paths listed in Newcomer Map table exist on disk
-    if "## Newcomer Map" in text:
-        _, _, after = text.partition("## Newcomer Map")
-        section = after.split("\n## ", maxsplit=1)[0]
-        for line in section.splitlines():
-            if not line.strip().startswith("|"):
-                continue
-            cells = [c.strip() for c in line.strip().strip("|").split("|")]
-            if not cells:
-                continue
-            first_cell = cells[0]
-            code_match = re.match(r"^`([^`]+)`$", first_cell)
-            if not code_match:
-                continue
-            candidate = code_match.group(1)
-            is_path = "/" in candidate or candidate.endswith(
-                (".py", ".md", ".json", ".toml", ".svg")
-            )
-            if (
-                is_path
-                and "<" not in candidate
-                and not (repo_root / candidate).exists()
-            ):
-                findings.append(
-                    f"Broken path in README.md Newcomer Map: '{candidate}' does not exist"
-                )
-
-    return findings
-
-
-def audit_repository(repo_root: Path) -> list[str]:
-    """Run all workspace, AST, and README hygiene checks on repo_root."""
-    return [
-        *check_throwaway_files(repo_root),
-        *check_python_ast_slop(repo_root),
-        *check_readme_pillars(repo_root),
-    ]
+__all__ = [
+    "AuditConfig",
+    "BARE_PIP_INSTALL_RE",
+    "DEFAULT_SKIP_DIRS",
+    "Finding",
+    "THROWAWAY_PATTERNS",
+    "audit_repository",
+    "audit_repository_detailed",
+    "check_python_ast_slop",
+    "check_readme_pillars",
+    "check_throwaway_files",
+    "detect_stacks",
+    "format_report",
+    "load_config",
+]

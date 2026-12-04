@@ -20,5 +20,13 @@ jobs:
           uvx ruff format --check .
       - name: Run unit tests
         run: uv run pytest
+      - name: Verify standalone skill script outside repo
+        run: |
+          cp skills/clean-ship/scripts/audit.py /tmp/standalone_audit.py
+          python3 /tmp/standalone_audit.py --repo . --format json
+      - name: Verify wheel includes bundled assets
+        run: |
+          uv build --wheel
+          python3 -c "import glob, zipfile; z=zipfile.ZipFile(glob.glob('dist/*.whl')[0]); names=set(z.namelist()); assert 'agy_clean_craft/_bundle/rules/AGENTS.md' in names and 'agy_clean_craft/_bundle/skills/clean-ship/scripts/audit.py' in names and 'agy_clean_craft/_bundle/agents/code-janitor.md' in names"
       - name: Self-audit repository with agy-sync audit
-        run: uv run agy-sync audit
+        run: uv run agy-sync audit --format github
