@@ -36,7 +36,7 @@ python3 <this-skill-dir>/scripts/audit.py --repo .
 
 Resolve every flagged issue:
 - Untracked or root-level throwaway scripts (`debug.*`, `tmp.*`, `test_quick.*`, `verify.*`, `check_*`, `*.bak`, `*.orig` across `.py`, `.js/.ts`, `.sh`, `.go`, `.rs`, `.rb`).
-- Silent error handlers (`except Exception: pass` in Python, empty `catch {}` / `.catch(() => {})` in JS/TS, empty `if err != nil {}` in Go) — add `# agy: ignore` or `// agy: ignore` only when intentionally documented.
+- Silent error handlers (`except Exception: pass` in Python, empty `catch {}` / `.catch(() => {})` in JS/TS, empty `if err != nil {}` in Go, empty `Err(_) => {}` in Rust) and unchecked Rust `.unwrap()` in production code or blanket `#[allow(warnings|clippy::all)]` — add `# agy: ignore` or `// agy: ignore` only when intentionally documented.
 - Unresolved merge conflict markers (`<<<<<<<` / `>>>>>>>`), common after parallel agent runs or `/swarm` worktree merges.
 - Unignored `.env` files or high-confidence secret leaks (API keys, private keys, tokens).
 - Broken `README.md` checks. *(Project-specific exceptions belong in `.agy-clean-craft.json` — or `[tool.agy-clean-craft]` in `pyproject.toml` / `"agy-clean-craft"` in `package.json`: `ignore_paths`, `ignore_checks`, `skip_dirs`.)*

@@ -289,6 +289,51 @@ def test_polyglot_audit_js_ts_go_and_json_config(tmp_path: Path) -> None:
     assert len(go_silent) == 1
 
 
+def test_rust_slop_audit(tmp_path: Path) -> None:
+    src = tmp_path / "src"
+    src.mkdir()
+    (src / "lib.rs").write_text(
+        "#[allow(clippy::all)]\n"
+        "pub fn parse(x: Result<i32, ()>) -> i32 {\n"
+        "    match x {\n"
+        "        Ok(v) => v,\n"
+        "        Err(_) => {}\n"
+        "    }\n"
+        "    let y = x.unwrap();\n"
+        "    let z = x.unwrap(); // agy: ignore\n"
+        "    y + z\n"
+        "}\n\n"
+        "#[cfg(test)]\n"
+        "mod tests {\n"
+        "    #[test]\n"
+        "    fn ok_to_unwrap_in_unit_tests() {\n"
+        "        let v: Result<i32, ()> = Ok(1);\n"
+        "        assert_eq!(v.unwrap(), 1);\n"
+        "    }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "integration.rs").write_text(
+        "fn helper() {\n    let v: Option<i32> = Some(1);\n    assert_eq!(v.unwrap(), 1);\n}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("# Rust Crate\n", encoding="utf-8")
+    (tmp_path / ".agy-clean-craft.json").write_text(
+        json.dumps({"ignore_checks": ["readme-visual"]}),
+        encoding="utf-8",
+    )
+
+    findings = audit_repository_detailed(tmp_path)
+    assert [f.code for f in findings] == [
+        "silent-error",
+        "rust-blanket-allow",
+        "rust-unwrap",
+    ]
+    assert all(f.path == "src/lib.rs" for f in findings)
+
+
 def test_package_json_config_fallback(tmp_path: Path) -> None:
     (tmp_path / "README.md").write_text("# JS Lib\n", encoding="utf-8")
     (tmp_path / "package.json").write_text(

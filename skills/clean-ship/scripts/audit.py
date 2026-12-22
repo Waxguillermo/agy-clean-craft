@@ -76,6 +76,12 @@ JS_EMPTY_CATCH_RE = re.compile(
     r"\.catch\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{\s*\}\s*\)"
 )
 GO_EMPTY_ERR_RE = re.compile(r"\bif\s+[A-Za-z_]\w*\s*!=\s*nil\s*\{\s*\}")
+RUST_EMPTY_ERR_RE = re.compile(r"\bErr\s*\(\s*_\s*\)\s*=>\s*\{\s*\}")
+RUST_UNWRAP_RE = re.compile(r"\.unwrap\(\s*\)")
+RUST_BLANKET_ALLOW_RE = re.compile(
+    r"#!?\s*\[\s*allow\s*\(\s*(?:warnings|clippy::all)\b"
+)
+RUST_TEST_DIRS = frozenset({"tests", "benches", "examples"})
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
@@ -522,6 +528,113 @@ def _check_polyglot_silent_errors(
     return findings
 
 
+def _rust_cfg_test_lines(lines: list[str]) -> set[int]:
+    """Return 1-based line numbers inside ``#[cfg(test)]`` blocks."""
+    test_lines: set[int] = set()
+    pending_test = False
+    in_block = False
+    brace_depth = 0
+
+    for idx, line in enumerate(lines, start=1):
+        stripped = line.strip()
+        if not in_block and re.match(r"^#\s*\[\s*cfg\s*\(\s*test\s*\)\s*\]", stripped):
+            pending_test = True
+            test_lines.add(idx)
+            continue
+        if pending_test or in_block:
+            test_lines.add(idx)
+            opens = line.count("{")
+            closes = line.count("}")
+            if pending_test and opens > 0:
+                in_block = True
+                pending_test = False
+                brace_depth = opens - closes
+                if brace_depth <= 0:
+                    in_block = False
+            elif in_block:
+                brace_depth += opens - closes
+                if brace_depth <= 0:
+                    in_block = False
+            elif pending_test and stripped.endswith(";"):
+                pending_test = False
+    return test_lines
+
+
+def _check_rust_slop(repo_root: Path, rel_files: list[Path]) -> list[Finding]:
+    """Flag Rust prod ``.unwrap()``, ``Err(_) => {}``, and blanket ``allow``."""
+    findings: list[Finding] = []
+    for rel in rel_files:
+        if rel.suffix != ".rs":
+            continue
+        try:
+            source = (repo_root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+
+        lines = source.splitlines()
+        in_test_file = (
+            any(part in RUST_TEST_DIRS for part in rel.parts[:-1])
+            or rel.name.endswith("_test.rs")
+            or rel.name == "tests.rs"
+        )
+        cfg_test_lines = _rust_cfg_test_lines(lines)
+
+        for match in RUST_EMPTY_ERR_RE.finditer(source):
+            line_no = source.count("\n", 0, match.start()) + 1
+            line_text = lines[line_no - 1] if line_no <= len(lines) else ""
+            if IGNORE_INLINE_RE.search(line_text):
+                continue
+            findings.append(
+                Finding(
+                    code="silent-error",
+                    path=rel.as_posix(),
+                    line=line_no,
+                    message=(
+                        f"Silent error handler in '{rel.as_posix()}:{line_no}' "
+                        "(avoid empty 'Err(_) => {}'; "
+                        "add '// agy: ignore' if intentional)"
+                    ),
+                )
+            )
+
+        for idx, line in enumerate(lines, start=1):
+            stripped = line.strip()
+            if stripped.startswith("//") or IGNORE_INLINE_RE.search(line):
+                continue
+            if RUST_BLANKET_ALLOW_RE.search(line):
+                findings.append(
+                    Finding(
+                        code="rust-blanket-allow",
+                        path=rel.as_posix(),
+                        line=idx,
+                        message=(
+                            f"Blanket lint suppression in '{rel.as_posix()}:{idx}' "
+                            "(avoid '#[allow(warnings)]' / '#[allow(clippy::all)]'; "
+                            "add '// agy: ignore' if intentional)"
+                        ),
+                    )
+                )
+            if (
+                not in_test_file
+                and idx not in cfg_test_lines
+                and RUST_UNWRAP_RE.search(line)
+            ):
+                findings.append(
+                    Finding(
+                        code="rust-unwrap",
+                        path=rel.as_posix(),
+                        line=idx,
+                        message=(
+                            f"Unchecked '.unwrap()' in production Rust code at "
+                            f"'{rel.as_posix()}:{idx}' "
+                            "(prefer '?', '.expect(...)', or explicit handling; "
+                            "add '// agy: ignore' if intentional)"
+                        ),
+                    )
+                )
+    return findings
+
+
 def _check_merge_conflicts(repo_root: Path, rel_files: list[Path]) -> list[Finding]:
     """Detect leftover Git merge conflict marker pairs (e.g. from parallel agents)."""
     findings: list[Finding] = []
@@ -731,6 +844,7 @@ def audit_repository_detailed(repo_root: Path) -> list[Finding]:
         *_check_throwaway(rel_files, untracked),
         *_check_python_ast(repo_root, rel_files),
         *_check_polyglot_silent_errors(repo_root, rel_files),
+        *_check_rust_slop(repo_root, rel_files),
         *_check_merge_conflicts(repo_root, rel_files),
         *_check_secrets(repo_root, rel_files),
         *_check_readme(repo_root, config),
