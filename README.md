@@ -1,23 +1,23 @@
 # agy-clean-craft
 
-Portable Google Antigravity plugin, lifecycle hooks, read-only diff auditor, and stack-aware skills that keep agentic engineering minimal, verified, secret-free, and well-documented across machines.
+Polyglot Google Antigravity plugin, lifecycle hooks, read-only diff auditor, and stack-aware skills that keep agentic engineering minimal, verified, secret-free, and well-documented across **JS/TS, Python, Go, Rust, Java/Kotlin, and .NET**.
 
 ## Workflow & Architecture
 
 ```mermaid
 flowchart LR
     subgraph Guardrails["Always-On Rule & PreToolUse Hooks"]
-        R["rules/AGENTS.md (Minimal Diffs + uv)"]
-        H["hooks.json (pip, git add ., .env, --no-verify)"]
+        R["rules/AGENTS.md (Minimal Diffs + Stack-Native)"]
+        H["hooks.json (Lockfiles, git add ., .env, --no-verify)"]
     end
 
     subgraph OnDemand["On-Demand Slash Skills"]
         S1["/readme-craft (Human + Agent README)"]
-        S2["/clean-ship (5-Step Stack-Aware Hygiene)"]
+        S2["/clean-ship (5-Step Polyglot Hygiene)"]
     end
 
     subgraph Audit["Standalone Script & Subagent"]
-        A["scripts/audit.py (AST, Secrets, Conflicts)"]
+        A["scripts/audit.py (Silent Errors, Secrets, Conflicts)"]
         J["agents/code-janitor.md (Read-Only Diff Gate)"]
     end
 
@@ -60,30 +60,31 @@ npx skills add Waxguillermo/agy-clean-craft
 
 ## Usage Example
 
-Audit any repository for root/untracked throwaway scripts, silent broad `except` handlers, leftover merge conflict markers (`<<<<<<<`), unignored `.env` files / leaked secrets, and 3-pillar README compliance:
+Audit any repository (JS/TS, Python, Go, Rust, Java, .NET) for root/untracked throwaway scripts (`debug.*`, `tmp.*`, `verify.*`), silent error handlers (`except Exception: pass`, empty `catch {}`, empty `if err != nil {}`), leftover merge conflict markers (`<<<<<<<`), unignored `.env` files / leaked secrets, and 3-pillar README compliance:
 
 ```bash
-$ uv run agy-sync audit
-[LGTM] .: zero throwaway scripts, AST slop, conflicts, secrets, or README issues.
+$ python3 skills/clean-ship/scripts/audit.py --repo .
+[LGTM] .: zero throwaway scripts, silent errors, conflicts, secrets, or README issues.
 
-$ uv run agy-sync audit --format json
+$ agy-sync audit --format json
 # Or GitHub Actions PR annotations:
-$ uv run agy-sync audit --format github
+$ agy-sync audit --format github
 
-$ uv run agy-sync status
-[OK] /home/user/.gemini/config/rules/AGENTS.md
+$ agy-sync status
+[OK] /home/user/.gemini/config/AGENTS.md
 [OK] /home/user/.gemini/config/agents/code-janitor.md
 [OK] /home/user/.gemini/config/skills/clean-ship/SKILL.md
 [OK] /home/user/.gemini/config/skills/readme-craft/SKILL.md
 ```
 
-Optional per-repository configuration in `pyproject.toml`:
+Optional per-repository configuration in `.agy-clean-craft.json` (also reads `[tool.agy-clean-craft]` in `pyproject.toml` or `"agy-clean-craft"` in `package.json`):
 
-```toml
-[tool.agy-clean-craft]
-ignore_paths = ["scripts/check_legacy.py", "fixtures/**"]
-ignore_checks = ["readme-visual"]
-skip_dirs = ["vendor"]
+```json
+{
+  "ignore_paths": ["scripts/check_legacy.sh", "fixtures/**"],
+  "ignore_checks": ["readme-visual"],
+  "skip_dirs": ["vendor"]
+}
 ```
 
 Inside Antigravity, trigger skills automatically or explicitly:
@@ -94,16 +95,16 @@ Inside Antigravity, trigger skills automatically or explicitly:
 
 | Path | Purpose |
 | :--- | :--- |
-| `plugin.json` | Antigravity plugin manifest (`displayName`, `author`, `repository`, `suggestedPrompts`) |
+| `plugin.json` | Antigravity plugin manifest (`displayName`, `category`, `keywords`, `author`, `repository`, `suggestedPrompts`) |
 | `hooks.json` | Cross-platform `PreToolUse` hooks calling `scripts/pre_tool_hook.py` |
 | `scripts/pre_tool_hook.py` | OS-agnostic hook wrapper (works on macOS, Linux, and Windows) |
-| `rules/AGENTS.md` | Compact always-on invariants: minimal diffs, `uv` for Python, honest tests, zero slop |
-| `agents/code-janitor.md` | Read-only subagent (`model: flash`) reviewing diffs for scope creep and weakened tests |
+| `rules/AGENTS.md` | Compact always-on invariants: minimal diffs, stack-native tooling, honest errors & tests |
+| `agents/code-janitor.md` | Read-only subagent (`model: flash`, sandboxed) reviewing diffs for scope creep and weakened tests |
 | `skills/readme-craft/SKILL.md` | 3-pillar human + agent README guide with Mermaid safety rules |
-| `skills/clean-ship/SKILL.md` | 5-step stack-aware pre-push workflow and multi-agent worktree hygiene |
-| `skills/clean-ship/scripts/audit.py` | Self-contained, zero-dependency auditor (`text`, `json`, `github` formats) |
+| `skills/clean-ship/SKILL.md` | 5-step polyglot pre-push workflow and multi-agent worktree hygiene |
+| `skills/clean-ship/scripts/audit.py` | Self-contained, zero-dependency polyglot auditor (`text`, `json`, `github` formats) |
 | `src/agy_clean_craft/audit.py` | Thin re-export of the standalone auditor (single source of truth) |
-| `src/agy_clean_craft/hooks.py` | `PreToolUse` evaluator (`deny` bare `pip`, blind `git add`, `.env`; `ask` `--no-verify` / `--force`) |
+| `src/agy_clean_craft/hooks.py` | `PreToolUse` evaluator (throwaway scripts, JS/TS lockfile drift, bare `pip`, blind `git add`, `.env`, `--no-verify` / `--force`) |
 | `src/agy_clean_craft/cli.py` | Non-destructive `agy-sync` CLI (`install`, `status`, `uninstall`, `audit`) |
 
 ## Development

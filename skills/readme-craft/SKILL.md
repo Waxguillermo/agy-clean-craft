@@ -3,18 +3,18 @@ name: readme-craft
 description: >-
   Crafts and audits scannable, honest README.md files for both human newcomers
   and coding agents around 3 pillars: understandability (Mermaid, dataviz, or
-  screenshots), zero-friction setup (uv-first for Python, stack-native
-  otherwise), and newcomer utility. Activate whenever creating, updating,
+  screenshots), zero-friction stack-native setup (pnpm/bun/npm, uv, go, cargo,
+  Docker), and newcomer utility. Activate whenever creating, updating,
   refactoring, or reviewing a README.md, project overview, or onboarding doc,
   or when the user invokes "/readme-craft". Don't use for inline docstrings or
-  auto-generated API references.
+  API reference auto-generation.
 ---
 
 # README Craft Skill (`/readme-craft`)
 
 Optimize every `README.md` for **three pillars** — readable by **both humans and coding agents**:
 1. **Understandability** — What the project does and how pieces connect in under 30 seconds.
-2. **Easy Setup & Deployment** — Copy-pasteable, first-try commands using the stack's idiomatic tooling (`uv` for Python).
+2. **Easy Setup & Deployment** — Copy-pasteable, first-try commands matching the repository's native toolchain (`pnpm`/`bun`/`npm`, `uv` for Python, `go`, `cargo`, Docker, etc.).
 3. **Newcomer Utility** — Key entrypoints, one real working example, and how to test/verify changes.
 
 ---
@@ -31,7 +31,7 @@ Optimize every `README.md` for **three pillars** — readable by **both humans a
 ---
 
 ## Visual Selection Guide
-Skip visuals only for trivial single-file scripts (and configure `ignore_checks = ["readme-visual"]` in `pyproject.toml` if auditing).
+Skip visuals only for trivial single-file scripts (and configure `"ignore_checks": ["readme-visual"]` in `.agy-clean-craft.json`, `package.json`, or `pyproject.toml` if auditing).
 
 | Project Type | Recommended Visual |
 | :--- | :--- |
@@ -70,7 +70,8 @@ flowchart LR
 ````
 
 ### 3. Stack-Native Quickstart
-Pick the commands matching the repository's actual stack:
+Pick the commands matching the repository's actual stack and lockfile:
+- **JS / TS**: match the lockfile (`pnpm install && pnpm dev`, `bun install && bun run dev`, `yarn`, or `npm ci`).
 - **Python (`uv`-first, never bare `pip install`):**
   ````markdown
   ## Quickstart
@@ -81,8 +82,7 @@ Pick the commands matching the repository's actual stack:
   uv run <command>
   ```
   ````
-- **JS/TS**: use the lockfile's package manager (`pnpm install && pnpm dev`, `bun install`, or `npm ci`).
-- **Go / Rust / Docker**: `go run ./cmd/...`, `cargo run`, or `docker compose up`.
+- **Go / Rust / Java / .NET / Docker**: `go run ./cmd/...`, `cargo run`, `./gradlew bootRun`, `dotnet run`, or `docker compose up`.
 
 ### 4. One Realistic Example (Input → Output)
 Show a single runnable command, API call, or snippet alongside its **real** output so readers immediately grasp behavior.
@@ -97,21 +97,14 @@ Every path listed in backticks **must exist on disk**:
 | `API_KEY` | Required in `.env` for external API calls |
 
 ### 6. Development & Verification
-````markdown
-## Development
-
-```bash
-uv run pytest
-uvx ruff check . && uvx ruff format --check .
-```
-````
+Show the repository's real lint/typecheck/test commands (e.g. `pnpm test && pnpm lint`, `go test ./...`, `cargo test`, or `uv run pytest && uvx ruff check .`).
 
 ---
 
 ## Pre-Finish Checklist
 - [ ] Architecture/flow understood in <30s (Mermaid, chart, or screenshot included)?
 - [ ] All Mermaid node labels with parentheses quoted (`["..."]` / `{"..."}`) and zero HTML tags?
-- [ ] Quickstart matches the repo's real stack (`uv` for Python, zero bare `pip install`)?
+- [ ] Quickstart matches the repo's real stack and lockfile (zero bare `pip install` in Python repos)?
 - [ ] Every file path in `Newcomer Map` exists on disk?
 - [ ] No invented CLI outputs, fake benchmarks, or marketing fluff?
 - [ ] Any nested Markdown code fences use 4 backticks (` ```` `)?

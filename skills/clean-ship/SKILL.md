@@ -35,23 +35,25 @@ python3 <this-skill-dir>/scripts/audit.py --repo .
 *(If `agy-sync` is installed in the environment, `agy-sync audit` runs the same checks; add `--format json` for machine-readable output or `--format github` in CI.)*
 
 Resolve every flagged issue:
-- Untracked or root-level throwaway scripts (`debug*.py`, `tmp*.py`, `verify*.py`, `check_*.py`, `*.bak`, `*.orig`).
-- Silent broad `except` handlers (`pass`, `...`, `continue`, `return None`) — add `# agy: ignore` only when intentionally documented.
+- Untracked or root-level throwaway scripts (`debug.*`, `tmp.*`, `test_quick.*`, `verify.*`, `check_*`, `*.bak`, `*.orig` across `.py`, `.js/.ts`, `.sh`, `.go`, `.rs`, `.rb`).
+- Silent error handlers (`except Exception: pass` in Python, empty `catch {}` / `.catch(() => {})` in JS/TS, empty `if err != nil {}` in Go) — add `# agy: ignore` or `// agy: ignore` only when intentionally documented.
 - Unresolved merge conflict markers (`<<<<<<<` / `>>>>>>>`), common after parallel agent runs or `/swarm` worktree merges.
 - Unignored `.env` files or high-confidence secret leaks (API keys, private keys, tokens).
-- Broken `README.md` checks. *(Project-specific exceptions belong under `[tool.agy-clean-craft]` in `pyproject.toml`: `ignore_paths`, `ignore_checks`, `skip_dirs`.)*
+- Broken `README.md` checks. *(Project-specific exceptions belong in `.agy-clean-craft.json` — or `[tool.agy-clean-craft]` in `pyproject.toml` / `"agy-clean-craft"` in `package.json`: `ignore_paths`, `ignore_checks`, `skip_dirs`.)*
 
 ---
 
 ## Step 2: Stack-Aware Lint, Typecheck & Test
-Detect the stack from repository manifests and run the **existing** project checks (do not force Python tools onto non-Python repos):
+Detect the stack from repository manifests and run the **existing** project checks (never force one stack's tools onto another):
 
 | Manifest / Stack | Format & Lint | Test / Build |
 | :--- | :--- | :--- |
+| **JS / TS (`package.json`)** | Match lockfile (`pnpm` / `bun` / `yarn` / `npm run lint`) | `test` / `typecheck` / `build` scripts |
 | **Python (`pyproject.toml` / `uv.lock`)** | `uvx ruff check --fix . && uvx ruff format .` *(+ `mypy`/`pyright` if configured)* | `uv run pytest` |
-| **JS / TS (`package.json`)** | Use the lockfile's runner (`pnpm`/`bun`/`npm run lint`) | `test` / `typecheck` / `build` scripts |
 | **Go (`go.mod`)** | `gofmt -w . && go vet ./...` | `go test ./...` |
 | **Rust (`Cargo.toml`)** | `cargo fmt && cargo clippy --all-targets` | `cargo test` |
+| **Java / Kotlin (`pom.xml` / `build.gradle*`)** | `./gradlew check` or `mvn verify` | `./gradlew test` or `mvn test` |
+| **.NET (`*.csproj` / `*.sln`)** | `dotnet format --verify-no-changes` | `dotnet test` |
 
 **Rules:**
 - If you edit code to fix a check, **re-run the affected check after the last edit** — never rely on stale output.

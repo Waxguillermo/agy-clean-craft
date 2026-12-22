@@ -44,16 +44,6 @@ def _remove_managed_block(existing_text: str) -> tuple[str, bool]:
     return (("\n\n".join(parts) + "\n") if parts else ""), True
 
 
-def _link_or_copy(src: Path, dst: Path, relative_target: str) -> None:
-    """Symlink ``dst`` to ``relative_target``, falling back to copy on OSError."""
-    if dst.exists() or dst.is_symlink():
-        dst.unlink()
-    try:
-        dst.symlink_to(relative_target)
-    except OSError:
-        shutil.copy2(src, dst)
-
-
 def sync_customizations(
     target_dir: Path,
     source_root: Path | None = None,
@@ -66,8 +56,7 @@ def sync_customizations(
 
     if not skills_only:
         rules_src = root / "rules" / "AGENTS.md"
-        rules_dir = target_dir / "rules"
-        rules_dir.mkdir(parents=True, exist_ok=True)
+        target_dir.mkdir(parents=True, exist_ok=True)
 
         root_rule = target_dir / "AGENTS.md"
         existing_text = (
@@ -78,10 +67,6 @@ def sync_customizations(
         )
         root_rule.write_text(merged_text, encoding="utf-8")
         installed.append(root_rule)
-
-        nested_rule = rules_dir / "AGENTS.md"
-        _link_or_copy(root_rule, nested_rule, "../AGENTS.md")
-        installed.append(nested_rule)
 
         agents_src = root / "agents"
         if agents_src.is_dir():
@@ -125,11 +110,9 @@ def uninstall_customizations(
         if changed:
             if remaining:
                 root_rule.write_text(remaining, encoding="utf-8")
-                if nested_rule.is_file() and not nested_rule.is_symlink():
-                    shutil.copy2(root_rule, nested_rule)
             else:
                 root_rule.unlink()
-                if nested_rule.is_symlink() or nested_rule.is_file():
+                if nested_rule.is_symlink():
                     nested_rule.unlink()
             removed.append(root_rule)
 
@@ -170,7 +153,7 @@ def check_status(
         if root_rule.is_file():
             content = root_rule.read_text(encoding="utf-8")
             rule_ok = BEGIN_MARKER in content
-        status["rules/AGENTS.md"] = rule_ok
+        status["AGENTS.md"] = rule_ok
 
         agents_src = root / "agents"
         if agents_src.is_dir():

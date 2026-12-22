@@ -38,14 +38,21 @@ DEFAULT_SKIP_DIRS = frozenset(
         ".nuxt",
         "target",
         ".terraform",
+        ".gradle",
+        ".mvn",
+        ".svelte-kit",
+        ".turbo",
+        "obj",
     }
 )
 
-THROWAWAY_PY_RE = re.compile(
-    r"^(debug|tmp|test_quick|verify|check_|dump_|scratch).*\.py$"
+THROWAWAY_SCRIPT_RE = re.compile(
+    r"^(debug|tmp|test_quick|verify|check_|dump_|scratch).*"
+    r"\.(py|js|mjs|cjs|ts|mts|cts|sh|bash|zsh|rb|go|rs|ps1)$"
 )
+THROWAWAY_PY_RE = THROWAWAY_SCRIPT_RE
 BACKUP_FILE_RE = re.compile(r"^.*\.(bak|orig)$")
-THROWAWAY_PATTERNS = (THROWAWAY_PY_RE, BACKUP_FILE_RE)
+THROWAWAY_PATTERNS = (THROWAWAY_SCRIPT_RE, BACKUP_FILE_RE)
 
 UNQUOTED_MERMAID_SQUARE_RE = re.compile(r"\[[^\"\]\n]*\([^\]\n]*\)[^\"\]\n]*\]")
 UNQUOTED_MERMAID_CURLY_RE = re.compile(r"\{[^\"\}\n]*\([^\}\n]*\)[^\"\}\n]*\}")
@@ -55,7 +62,18 @@ BARE_PIP_INSTALL_RE = re.compile(
     r"(?:(?<![\w-])pip3?\s+install\b|(?<![\w-])python3?\s+-m\s+pip\s+install\b)"
 )
 
-IGNORE_INLINE_RE = re.compile(r"#\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.I)
+IGNORE_INLINE_RE = re.compile(
+    r"(?:#|//)\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.I
+)
+
+JS_TS_EXTENSIONS = frozenset(
+    {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
+)
+JS_EMPTY_CATCH_RE = re.compile(
+    r"\bcatch\s*(?:\([^)]*\))?\s*\{\s*\}|"
+    r"\.catch\s*\(\s*(?:\([^)]*\)|[A-Za-z_$][\w$]*)\s*=>\s*\{\s*\}\s*\)"
+)
+GO_EMPTY_ERR_RE = re.compile(r"\bif\s+[A-Za-z_]\w*\s*!=\s*nil\s*\{\s*\}")
 
 SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ("Google API key", re.compile(r"\bAIza[0-9A-Za-z_-]{35}\b")),
@@ -94,10 +112,18 @@ PATH_EXTENSIONS = (
     ".sh",
     ".ts",
     ".tsx",
+    ".mts",
+    ".cts",
     ".js",
     ".jsx",
+    ".mjs",
+    ".cjs",
     ".go",
     ".rs",
+    ".java",
+    ".kt",
+    ".cs",
+    ".rb",
     ".tf",
 )
 SHELL_LANGS = frozenset({"", "bash", "sh", "shell", "zsh", "console"})
@@ -124,27 +150,14 @@ class Finding:
 
 @dataclass(frozen=True)
 class AuditConfig:
-    """Optional ``[tool.agy-clean-craft]`` configuration from pyproject.toml."""
+    """Optional config from .agy-clean-craft.json, pyproject.toml, or package.json."""
 
     ignore_paths: tuple[str, ...] = ()
     ignore_checks: frozenset[str] = frozenset()
     skip_dirs: frozenset[str] = DEFAULT_SKIP_DIRS
 
 
-def load_config(repo_root: Path) -> AuditConfig:
-    """Load optional ``[tool.agy-clean-craft]`` settings from pyproject.toml."""
-    pyproject = repo_root / "pyproject.toml"
-    if not pyproject.is_file():
-        return AuditConfig()
-    try:
-        data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
-    except (OSError, tomllib.TOMLDecodeError):
-        return AuditConfig()
-
-    section = data.get("tool", {}).get("agy-clean-craft")
-    if not isinstance(section, dict):
-        return AuditConfig()
-
+def _config_from_dict(section: dict[str, Any]) -> AuditConfig:
     raw_paths = section.get("ignore_paths", [])
     raw_checks = section.get("ignore_checks", [])
     raw_skip = section.get("skip_dirs", [])
@@ -159,6 +172,42 @@ def load_config(repo_root: Path) -> AuditConfig:
         ignore_checks=ignore_checks,
         skip_dirs=skip_dirs,
     )
+
+
+def load_config(repo_root: Path) -> AuditConfig:
+    """Load config from .agy-clean-craft.json, pyproject.toml, or package.json."""
+    json_cfg = repo_root / ".agy-clean-craft.json"
+    if json_cfg.is_file():
+        try:
+            data = json.loads(json_cfg.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            return _config_from_dict(data)
+
+    pyproject = repo_root / "pyproject.toml"
+    if pyproject.is_file():
+        try:
+            data = tomllib.loads(pyproject.read_text(encoding="utf-8"))
+        except (OSError, tomllib.TOMLDecodeError):
+            data = None
+        if isinstance(data, dict):
+            section = data.get("tool", {}).get("agy-clean-craft")
+            if isinstance(section, dict):
+                return _config_from_dict(section)
+
+    pkg_json = repo_root / "package.json"
+    if pkg_json.is_file():
+        try:
+            data = json.loads(pkg_json.read_text(encoding="utf-8"))
+        except (OSError, json.JSONDecodeError):
+            data = None
+        if isinstance(data, dict):
+            section = data.get("agy-clean-craft")
+            if isinstance(section, dict):
+                return _config_from_dict(section)
+
+    return AuditConfig()
 
 
 def _is_ignored(rel: Path, config: AuditConfig) -> bool:
@@ -253,7 +302,7 @@ def detect_stacks(repo_root: Path, rel_files: list[Path] | None = None) -> list[
         (repo_root / "pyproject.toml").is_file()
         or (repo_root / "uv.lock").is_file()
         or (repo_root / "setup.py").is_file()
-        or any((repo_root / p).is_file() for p in ("requirements.txt",))
+        or (repo_root / "requirements.txt").is_file()
         or (rel_files is not None and any(p.suffix == ".py" for p in rel_files))
     ):
         stacks.append("python")
@@ -263,8 +312,27 @@ def detect_stacks(repo_root: Path, rel_files: list[Path] | None = None) -> list[
         stacks.append("go")
     if (repo_root / "Cargo.toml").is_file():
         stacks.append("rust")
+    if any(
+        (repo_root / m).is_file()
+        for m in ("pom.xml", "build.gradle", "build.gradle.kts")
+    ):
+        stacks.append("java")
+    if (
+        any(repo_root.glob("*.csproj"))
+        or any(repo_root.glob("*.sln"))
+        or (
+            rel_files is not None
+            and any(p.suffix in {".csproj", ".fsproj", ".sln"} for p in rel_files)
+        )
+    ):
+        stacks.append("dotnet")
     if rel_files is not None and any(p.suffix == ".tf" for p in rel_files):
         stacks.append("terraform")
+    if any(
+        (repo_root / m).is_file()
+        for m in ("Dockerfile", "compose.yaml", "compose.yml", "docker-compose.yml")
+    ):
+        stacks.append("docker")
     return stacks
 
 
@@ -350,7 +418,7 @@ def _check_throwaway(
                 )
             )
             continue
-        if THROWAWAY_PY_RE.match(name):
+        if THROWAWAY_SCRIPT_RE.match(name):
             at_root = len(rel.parts) == 1
             is_untracked = untracked is not None and rel in untracked
             if at_root or is_untracked:
@@ -399,7 +467,7 @@ def _check_python_ast(repo_root: Path, rel_files: list[Path]) -> list[Finding]:
                     continue
                 findings.append(
                     Finding(
-                        code="silent-except",
+                        code="silent-error",
                         path=rel.as_posix(),
                         line=node.lineno,
                         message=(
@@ -410,6 +478,47 @@ def _check_python_ast(repo_root: Path, rel_files: list[Path]) -> list[Finding]:
                         ),
                     )
                 )
+    return findings
+
+
+def _check_polyglot_silent_errors(
+    repo_root: Path, rel_files: list[Path]
+) -> list[Finding]:
+    """Flag empty catch blocks in JS/TS and empty ``if err != nil {}`` in Go."""
+    findings: list[Finding] = []
+    for rel in rel_files:
+        if rel.suffix in JS_TS_EXTENSIONS:
+            pattern = JS_EMPTY_CATCH_RE
+            hint = "avoid empty catch block; add '// agy: ignore' if intentional"
+        elif rel.suffix == ".go":
+            pattern = GO_EMPTY_ERR_RE
+            hint = (
+                "avoid empty 'if err != nil {}' block; "
+                "add '// agy: ignore' if intentional"
+            )
+        else:
+            continue
+
+        try:
+            source = (repo_root / rel).read_text(encoding="utf-8")
+        except (OSError, UnicodeDecodeError):
+            continue
+        lines = source.splitlines()
+        for match in pattern.finditer(source):
+            line_no = source.count("\n", 0, match.start()) + 1
+            line_text = lines[line_no - 1] if line_no <= len(lines) else ""
+            if IGNORE_INLINE_RE.search(line_text):
+                continue
+            findings.append(
+                Finding(
+                    code="silent-error",
+                    path=rel.as_posix(),
+                    line=line_no,
+                    message=(
+                        f"Silent error handler in '{rel.as_posix()}:{line_no}' ({hint})"
+                    ),
+                )
+            )
     return findings
 
 
@@ -621,6 +730,7 @@ def audit_repository_detailed(repo_root: Path) -> list[Finding]:
     raw_findings: list[Finding] = [
         *_check_throwaway(rel_files, untracked),
         *_check_python_ast(repo_root, rel_files),
+        *_check_polyglot_silent_errors(repo_root, rel_files),
         *_check_merge_conflicts(repo_root, rel_files),
         *_check_secrets(repo_root, rel_files),
         *_check_readme(repo_root, config),
@@ -673,7 +783,7 @@ def format_report(
 
     if not findings:
         return (
-            f"[LGTM] {repo_root}: zero throwaway scripts, AST slop, "
+            f"[LGTM] {repo_root}: zero throwaway scripts, silent errors, "
             "conflicts, secrets, or README issues."
         )
     lines = [f"[FAIL] {len(findings)} issue(s) found in {repo_root}:"]

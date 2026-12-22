@@ -29,9 +29,9 @@ def test_sync_and_status(tmp_path: Path) -> None:
     assert not any(status_before.values())
 
     installed = sync_customizations(tmp_path)
-    assert len(installed) == 5
+    assert len(installed) == 4
     assert (tmp_path / "AGENTS.md").is_file()
-    assert (tmp_path / "rules" / "AGENTS.md").exists()
+    assert not (tmp_path / "rules" / "AGENTS.md").exists()
     assert (tmp_path / "agents" / "code-janitor.md").is_file()
     assert (tmp_path / "skills" / "readme-craft" / "SKILL.md").is_file()
     assert (tmp_path / "skills" / "clean-ship" / "SKILL.md").is_file()
@@ -168,14 +168,14 @@ def test_audit_detects_throwaway_slop_conflicts_secrets_and_readme_issues(
     assert "secret-env-file" in codes
     assert "secret-leak" in codes
     assert "merge-conflict" in codes
-    assert "silent-except" in codes
+    assert "silent-error" in codes
     assert "readme-mermaid-quotes" in codes
     assert "readme-mermaid-html" in codes
     assert "readme-bare-pip" in codes
     assert "readme-broken-path" in codes
 
-    # Only 2 silent-except findings (the `# agy: ignore` handler is skipped).
-    silent = [f for f in findings if f.code == "silent-except"]
+    # Only 2 silent-error findings (the `# agy: ignore` handler is skipped).
+    silent = [f for f in findings if f.code == "silent-error"]
     assert len(silent) == 2
 
     # `.env.example` must not be flagged.
@@ -240,7 +240,104 @@ def test_audit_respects_tracked_submodules_and_pyproject_config(tmp_path: Path) 
 def test_detect_stacks(tmp_path: Path) -> None:
     (tmp_path / "package.json").write_text("{}\n")
     (tmp_path / "go.mod").write_text("module demo\n")
-    assert detect_stacks(tmp_path) == ["node", "go"]
+    (tmp_path / "pom.xml").write_text("<project/>\n")
+    (tmp_path / "Dockerfile").write_text("FROM scratch\n")
+    assert detect_stacks(tmp_path) == ["node", "go", "java", "docker"]
+
+
+def test_polyglot_audit_js_ts_go_and_json_config(tmp_path: Path) -> None:
+    # Polyglot throwaway scripts (.ts, .sh) and silent errors in TS & Go.
+    (tmp_path / "debug_api.ts").write_text("console.log(1);\n", encoding="utf-8")
+    (tmp_path / "tmp_run.sh").write_text("#!/bin/sh\necho hi\n", encoding="utf-8")
+    (tmp_path / "app.ts").write_text(
+        "async function run(p: Promise<void>) {\n"
+        "  try { await p; } catch (e) {}\n"
+        "  await p.catch(() => {});\n"
+        "  try { await p; } catch (e) {} // agy: ignore\n"
+        "  try { await p; } catch (e) { /* documented */ }\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "main.go").write_text(
+        "package main\n"
+        "func run(err error) {\n"
+        "  if err != nil {}\n"
+        "  if err != nil {} // agy: ignore\n"
+        "}\n",
+        encoding="utf-8",
+    )
+    (tmp_path / "README.md").write_text("# Polyglot Service\n", encoding="utf-8")
+    (tmp_path / ".agy-clean-craft.json").write_text(
+        json.dumps({"ignore_checks": ["readme-visual"]}),
+        encoding="utf-8",
+    )
+
+    findings = audit_repository_detailed(tmp_path)
+    codes = [f.code for f in findings]
+    assert "readme-visual" not in codes
+    assert any(
+        f.path == "debug_api.ts" and f.code == "throwaway-file" for f in findings
+    )
+    assert any(
+        f.path == "tmp_run.sh" and f.code == "throwaway-file" for f in findings
+    )
+
+    ts_silent = [f for f in findings if f.path == "app.ts" and f.code == "silent-error"]
+    assert len(ts_silent) == 2
+
+    go_silent = [
+        f for f in findings if f.path == "main.go" and f.code == "silent-error"
+    ]
+    assert len(go_silent) == 1
+
+
+def test_package_json_config_fallback(tmp_path: Path) -> None:
+    (tmp_path / "README.md").write_text("# JS Lib\n", encoding="utf-8")
+    (tmp_path / "package.json").write_text(
+        json.dumps(
+            {"name": "demo", "agy-clean-craft": {"ignore_checks": ["readme-visual"]}}
+        ),
+        encoding="utf-8",
+    )
+    assert audit_repository(tmp_path) == []
+
+
+def test_js_lockfile_drift_hook(tmp_path: Path) -> None:
+    (tmp_path / "pnpm-lock.yaml").write_text("lockfileVersion: '9.0'\n")
+    deny_npm = evaluate_pre_tool_use(
+        {
+            "cwd": str(tmp_path),
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "npm install zod"},
+            },
+        }
+    )
+    assert deny_npm["decision"] == "deny"
+    assert "pnpm" in deny_npm["reason"]
+
+    allow_pnpm = evaluate_pre_tool_use(
+        {
+            "cwd": str(tmp_path),
+            "toolCall": {
+                "name": "run_command",
+                "args": {"CommandLine": "pnpm add zod"},
+            },
+        }
+    )
+    assert allow_pnpm["decision"] == "allow"
+
+    # Non-Python throwaway script is also blocked by PreToolUse hook.
+    deny_ts_tmp = evaluate_pre_tool_use(
+        {
+            "workspacePaths": [str(tmp_path)],
+            "toolCall": {
+                "name": "write_file",
+                "args": {"Path": str(tmp_path / "debug_probe.ts")},
+            },
+        }
+    )
+    assert deny_ts_tmp["decision"] == "deny"
 
 
 def test_pre_tool_use_hooks() -> None:
@@ -319,7 +416,32 @@ def test_pre_tool_use_hooks() -> None:
             {
                 "toolCall": {
                     "name": "run_command",
+                    "args": {"CommandLine": "PIP_NO_CACHE_DIR=1 pip install requests"},
+                }
+            }
+        )["decision"]
+        == "deny"
+    )
+    assert (
+        evaluate_pre_tool_use(
+            {
+                "toolCall": {
+                    "name": "run_command",
                     "args": {"CommandLine": "uv pip install requests"},
+                }
+            }
+        )["decision"]
+        == "allow"
+    )
+    # Commit messages or echo text mentioning `pip install` must NOT be blocked.
+    assert (
+        evaluate_pre_tool_use(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {
+                        "CommandLine": 'git commit -m "fix: block bare pip install"'
+                    },
                 }
             }
         )["decision"]
@@ -327,7 +449,14 @@ def test_pre_tool_use_hooks() -> None:
     )
 
     # Git add variants + .env guard.
-    for cmd in ("git add .", "git -C repo add -A", "git add --all", "git add *"):
+    for cmd in (
+        "git add .",
+        "git add ./",
+        "git add -- .",
+        "git -C repo add -A",
+        "git add --all",
+        "git add *",
+    ):
         assert (
             evaluate_pre_tool_use(
                 {"toolCall": {"name": "run_command", "args": {"CommandLine": cmd}}}
@@ -369,6 +498,29 @@ def test_pre_tool_use_hooks() -> None:
             }
         )["decision"]
         == "ask"
+    )
+    assert (
+        evaluate_pre_tool_use(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "git push --no-verify origin feat"},
+                }
+            }
+        )["decision"]
+        == "ask"
+    )
+    # `git push -n` is `--dry-run`, NOT `--no-verify`, so it must be allowed.
+    assert (
+        evaluate_pre_tool_use(
+            {
+                "toolCall": {
+                    "name": "run_command",
+                    "args": {"CommandLine": "git push -n origin feat"},
+                }
+            }
+        )["decision"]
+        == "allow"
     )
     assert (
         evaluate_pre_tool_use(
@@ -422,6 +574,28 @@ def test_wheel_bundle_layout_sync(tmp_path: Path) -> None:
         shutil.copytree(REPO_ROOT / folder, bundle / folder)
     target = tmp_path / "config"
     installed = sync_customizations(target, source_root=bundle)
-    assert len(installed) == 5
+    assert len(installed) == 4
     assert all(check_status(target, source_root=bundle).values())
 
+
+def test_plugin_manifest_schema() -> None:
+    manifest = json.loads((REPO_ROOT / "plugin.json").read_text(encoding="utf-8"))
+    allowed_keys = {
+        "name",
+        "displayName",
+        "version",
+        "description",
+        "category",
+        "keywords",
+        "author",
+        "homepage",
+        "repository",
+        "logo",
+        "suggestedPrompts",
+        "disabled",
+    }
+    assert set(manifest.keys()) <= allowed_keys
+    assert manifest["name"] == "agy-clean-craft"
+    assert manifest["category"] == "development"
+    assert len(manifest["suggestedPrompts"]) <= 3
+    assert (REPO_ROOT / manifest["logo"]).is_file()

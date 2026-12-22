@@ -10,7 +10,27 @@ import tempfile
 from pathlib import Path
 from typing import Any
 
-from agy_clean_craft.audit import BARE_PIP_INSTALL_RE, THROWAWAY_PATTERNS
+from agy_clean_craft.audit import THROWAWAY_PATTERNS
+
+# Matches optional leading env assignments / wrappers before a bare pip invocation
+_SHELL_CMD_PREFIX = r"^(?:(?:sudo|env)\s+|[A-Za-z_][A-Za-z0-9_]*=\S+\s+)*"
+SHELL_BARE_PIP_INSTALL_RE = re.compile(
+    _SHELL_CMD_PREFIX
+    + r"(?:(?:\S*/)?pip3?\s+install\b|"
+    + r"(?:\S*/)?python3?(?:\.\d+)?\s+-m\s+pip\s+install\b)"
+)
+
+# Matches JS/TS package manager install/add commands at segment start
+JS_PM_INSTALL_RE = re.compile(
+    _SHELL_CMD_PREFIX + r"(npm|pnpm|yarn|bun)\s+(?:install|i|add)\b"
+)
+JS_LOCKFILE_MAP: tuple[tuple[str, str], ...] = (
+    ("pnpm-lock.yaml", "pnpm"),
+    ("bun.lock", "bun"),
+    ("bun.lockb", "bun"),
+    ("yarn.lock", "yarn"),
+    ("package-lock.json", "npm"),
+)
 
 # Matches git with optional global flags (e.g. `git -C repo add .`)
 _GIT_PREFIX = (
@@ -19,7 +39,7 @@ _GIT_PREFIX = (
 )
 
 BLIND_GIT_ADD_RE = re.compile(
-    _GIT_PREFIX + r"add\b(?:\s+-[a-zA-Z]+)*\s+(?:\.|-A|--all|\*)(?:\s|$)"
+    _GIT_PREFIX + r"add\b(?:\s+(?:-[a-zA-Z]+|--))*\s+(?:\./?|-A|--all|\*)(?:\s|$)"
 )
 ENV_GIT_ADD_RE = re.compile(
     _GIT_PREFIX
@@ -27,7 +47,7 @@ ENV_GIT_ADD_RE = re.compile(
     + r"(?:\.(?!example\b|sample\b|template\b|dist\b|schema\b)[\w-]+)?(?:\s|$)"
 )
 GIT_NO_VERIFY_RE = re.compile(
-    _GIT_PREFIX + r"(?:commit|push)\b.*(?:\s--no-verify\b|\s-n\b)"
+    _GIT_PREFIX + r"(?:commit\b.*(?:\s--no-verify\b|\s-n\b)|push\b.*\s--no-verify\b)"
 )
 GIT_FORCE_PUSH_RE = re.compile(
     _GIT_PREFIX + r"push\b.*(?:\s--force\b|\s-f\b)"
@@ -78,8 +98,37 @@ def _is_temp_or_artifact_path(path: Path, payload: dict[str, Any]) -> bool:
     return any(_is_relative_to(norm, root) for root in temp_roots)
 
 
-def _evaluate_command_segment(seg: str) -> dict[str, Any] | None:
-    if "uv pip install" not in seg and BARE_PIP_INSTALL_RE.search(seg):
+def _detect_js_package_manager(payload: dict[str, Any]) -> tuple[str, str] | None:
+    """Return ``(manager, lockfile)`` when the active repo has a single JS lockfile."""
+    candidates: list[str] = []
+    cwd = payload.get("cwd")
+    if isinstance(cwd, str) and cwd:
+        candidates.append(cwd)
+    for ws in payload.get("workspacePaths") or []:
+        if isinstance(ws, str) and ws and ws not in candidates:
+            candidates.append(ws)
+
+    for raw_dir in candidates:
+        root = Path(raw_dir)
+        if not root.is_dir():
+            continue
+        found = [
+            (mgr, lock)
+            for lock, mgr in JS_LOCKFILE_MAP
+            if (root / lock).is_file()
+        ]
+        managers = {mgr for mgr, _ in found}
+        if len(managers) == 1:
+            return found[0]
+        if found:
+            return None
+    return None
+
+
+def _evaluate_command_segment(
+    seg: str, payload: dict[str, Any] | None = None
+) -> dict[str, Any] | None:
+    if SHELL_BARE_PIP_INSTALL_RE.search(seg):
         return {
             "decision": "deny",
             "reason": (
@@ -87,6 +136,20 @@ def _evaluate_command_segment(seg: str) -> dict[str, Any] | None:
                 "Use 'uv add <pkg>', 'uv sync', or 'uv run' instead."
             ),
         }
+    pm_match = JS_PM_INSTALL_RE.search(seg)
+    if pm_match and payload is not None:
+        used_pm = pm_match.group(1)
+        expected = _detect_js_package_manager(payload)
+        if expected is not None and expected[0] != used_pm:
+            exp_pm, lockfile = expected
+            return {
+                "decision": "deny",
+                "reason": (
+                    f"Blocked by agy-clean-craft: This repository uses '{exp_pm}' "
+                    f"({lockfile}). Use '{exp_pm}' instead of '{used_pm}' "
+                    "to avoid lockfile drift."
+                ),
+            }
     if BLIND_GIT_ADD_RE.search(seg):
         return {
             "decision": "deny",
@@ -140,9 +203,9 @@ def evaluate_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
                     "decision": "deny",
                     "reason": (
                         f"Blocked by agy-clean-craft: Do not create throwaway script "
-                        f"'{path.name}' in the project. Use 'uv run python -c ...', "
-                        "'uv run pytest', or write temporary files to /tmp or your "
-                        "session scratch directory."
+                        f"'{path.name}' in the project. Run the real test suite, "
+                        "use an inline one-liner, or write temporary files to /tmp "
+                        "or your session scratch directory."
                     ),
                 }
 
@@ -150,7 +213,7 @@ def evaluate_pre_tool_use(payload: dict[str, Any]) -> dict[str, Any]:
         cmd = str(args.get("CommandLine") or args.get("command") or "")
         pending_ask: dict[str, Any] | None = None
         for seg in _split_segments(cmd):
-            verdict = _evaluate_command_segment(seg)
+            verdict = _evaluate_command_segment(seg, payload)
             if verdict is None:
                 continue
             if verdict["decision"] == "deny":

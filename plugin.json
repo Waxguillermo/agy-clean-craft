@@ -2,7 +2,20 @@
   "name": "agy-clean-craft",
   "displayName": "AGY Clean Craft",
   "version": "1.1.0",
-  "description": "Portable Antigravity plugin enforcing minimal diffs, uv-first Python, secret and conflict guards, visual 3-pillar READMEs, and independent pre-push diff audits.",
+  "description": "Polyglot Antigravity plugin enforcing minimal diffs, lockfile-safe tooling (JS/TS, Python, Go, Rust, Java, .NET), secret and conflict guards, visual 3-pillar READMEs, and read-only pre-push diff audits.",
+  "category": "development",
+  "keywords": [
+    "polyglot",
+    "code-review",
+    "git",
+    "readme",
+    "hygiene",
+    "hooks",
+    "typescript",
+    "python",
+    "go",
+    "rust"
+  ],
   "author": {
     "name": "Waxguillermo",
     "url": "https://github.com/Waxguillermo"

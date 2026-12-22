@@ -1,7 +1,7 @@
 [project]
 name = "agy-clean-craft"
 version = "1.1.0"
-description = "Portable Antigravity plugin, hooks, agents, and skills for zero-slop agentic engineering, visual READMEs, and clean git shipping."
+description = "Polyglot Antigravity plugin, hooks, agents, and skills for zero-slop agentic engineering, visual READMEs, and clean git shipping."
 readme = "README.md"
 license = "MIT"
 license-files = ["LICENSE"]
