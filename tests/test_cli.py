@@ -278,9 +278,7 @@ def test_polyglot_audit_js_ts_go_and_json_config(tmp_path: Path) -> None:
     assert any(
         f.path == "debug_api.ts" and f.code == "throwaway-file" for f in findings
     )
-    assert any(
-        f.path == "tmp_run.sh" and f.code == "throwaway-file" for f in findings
-    )
+    assert any(f.path == "tmp_run.sh" and f.code == "throwaway-file" for f in findings)
 
     ts_silent = [f for f in findings if f.path == "app.ts" and f.code == "silent-error"]
     assert len(ts_silent) == 2

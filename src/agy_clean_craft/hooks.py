@@ -113,9 +113,7 @@ def _detect_js_package_manager(payload: dict[str, Any]) -> tuple[str, str] | Non
         if not root.is_dir():
             continue
         found = [
-            (mgr, lock)
-            for lock, mgr in JS_LOCKFILE_MAP
-            if (root / lock).is_file()
+            (mgr, lock) for lock, mgr in JS_LOCKFILE_MAP if (root / lock).is_file()
         ]
         managers = {mgr for mgr, _ in found}
         if len(managers) == 1:

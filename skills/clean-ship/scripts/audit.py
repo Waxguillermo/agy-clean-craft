@@ -62,9 +62,7 @@ BARE_PIP_INSTALL_RE = re.compile(
     r"(?:(?<![\w-])pip3?\s+install\b|(?<![\w-])python3?\s+-m\s+pip\s+install\b)"
 )
 
-IGNORE_INLINE_RE = re.compile(
-    r"(?:#|//)\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.I
-)
+IGNORE_INLINE_RE = re.compile(r"(?:#|//)\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.I)
 
 JS_TS_EXTENSIONS = frozenset(
     {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
