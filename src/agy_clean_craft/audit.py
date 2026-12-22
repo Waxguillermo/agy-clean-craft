@@ -46,11 +46,11 @@ format_report = _mod.format_report
 load_config = _mod.load_config
 
 __all__ = [
-    "AuditConfig",
     "BARE_PIP_INSTALL_RE",
     "DEFAULT_SKIP_DIRS",
-    "Finding",
     "THROWAWAY_PATTERNS",
+    "AuditConfig",
+    "Finding",
     "audit_repository",
     "audit_repository_detailed",
     "check_python_ast_slop",

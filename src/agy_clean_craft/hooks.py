@@ -49,9 +49,7 @@ ENV_GIT_ADD_RE = re.compile(
 GIT_NO_VERIFY_RE = re.compile(
     _GIT_PREFIX + r"(?:commit\b.*(?:\s--no-verify\b|\s-n\b)|push\b.*\s--no-verify\b)"
 )
-GIT_FORCE_PUSH_RE = re.compile(
-    _GIT_PREFIX + r"push\b.*(?:\s--force\b|\s-f\b)"
-)
+GIT_FORCE_PUSH_RE = re.compile(_GIT_PREFIX + r"push\b.*(?:\s--force\b|\s-f\b)")
 CMD_SPLIT_RE = re.compile(r"\s*(?:&&|\|\||;|\||\n)\s*")
 WRITE_TOOL_NAMES = frozenset({"write_file", "write_to_file"})
 
@@ -84,9 +82,12 @@ def _is_temp_or_artifact_path(path: Path, payload: dict[str, Any]) -> bool:
                 return False
 
     artifact_dir = payload.get("artifactDirectoryPath")
-    if isinstance(artifact_dir, str) and artifact_dir:
-        if _is_relative_to(norm, Path(os.path.normpath(artifact_dir))):
-            return True
+    if (
+        isinstance(artifact_dir, str)
+        and artifact_dir
+        and _is_relative_to(norm, Path(os.path.normpath(artifact_dir)))
+    ):
+        return True
 
     temp_roots = [
         Path("/tmp"),

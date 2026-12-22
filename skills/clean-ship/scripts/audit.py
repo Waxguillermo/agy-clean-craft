@@ -56,13 +56,17 @@ THROWAWAY_PATTERNS = (THROWAWAY_SCRIPT_RE, BACKUP_FILE_RE)
 
 UNQUOTED_MERMAID_SQUARE_RE = re.compile(r"\[[^\"\]\n]*\([^\]\n]*\)[^\"\]\n]*\]")
 UNQUOTED_MERMAID_CURLY_RE = re.compile(r"\{[^\"\}\n]*\([^\}\n]*\)[^\"\}\n]*\}")
-MERMAID_HTML_TAG_RE = re.compile(r"</?(?:br|b|i|strong|em|span|div|u|p)\s*/?>", re.I)
+MERMAID_HTML_TAG_RE = re.compile(
+    r"</?(?:br|b|i|strong|em|span|div|u|p)\s*/?>", re.IGNORECASE
+)
 
 BARE_PIP_INSTALL_RE = re.compile(
     r"(?:(?<![\w-])pip3?\s+install\b|(?<![\w-])python3?\s+-m\s+pip\s+install\b)"
 )
 
-IGNORE_INLINE_RE = re.compile(r"(?:#|//)\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.I)
+IGNORE_INLINE_RE = re.compile(
+    r"(?:#|//)\s*(?:agy:\s*ignore|noqa:\s*agy[\w-]*)", re.IGNORECASE
+)
 
 JS_TS_EXTENSIONS = frozenset(
     {".js", ".jsx", ".mjs", ".cjs", ".ts", ".tsx", ".mts", ".cts"}
@@ -81,9 +85,7 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
     ),
     (
         "GitHub token",
-        re.compile(
-            r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b"
-        ),
+        re.compile(r"\b(?:gh[pousr]_[A-Za-z0-9]{36,}|github_pat_[A-Za-z0-9_]{22,})\b"),
     ),
     ("AWS access key ID", re.compile(r"\bAKIA[0-9A-Z]{16}\b")),
     (
@@ -93,7 +95,7 @@ SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 )
 PLACEHOLDER_RE = re.compile(
     r"(?:example|placeholder|your[_-]|dummy|fake|test[_-]?key|xxxx|0000|redacted)",
-    re.I,
+    re.IGNORECASE,
 )
 ALLOWED_ENV_NAMES = frozenset(
     {".env.example", ".env.sample", ".env.template", ".env.dist", ".env.schema"}
